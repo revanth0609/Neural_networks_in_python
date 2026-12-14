@@ -1,0 +1,109 @@
+import torch
+import torch.nn as nn
+
+X = torch.arange(1, 1001, dtype=torch.float32).reshape(-1,1)
+
+y = 3*X + 2 
+
+from torch.utils.data import Dataset
+
+class regression_dataset(Dataset):
+    def __init__(self, X, y):
+        self.X = X
+        self.y = y
+
+    def __len__(self):
+        return(len(self.X))
+
+    def __getitem__(self, index):
+        return self.X[index], self.y[index]
+
+dataset = regression_dataset(X, y)
+
+from torch.utils.data import random_split
+
+train_size = int(0.8 * len(dataset))
+val_size = len(dataset) - train_size
+
+train_data, val_data = random_split(
+    dataset,
+    [train_size, val_size],
+    generator=torch.Generator().manual_seed(42)
+)
+
+from torch.utils.data import DataLoader
+
+train_loader = DataLoader(
+    train_data,
+    batch_size = 32,
+    shuffle = True,
+    drop_last = True, 
+)
+
+test_loader = DataLoader(
+    val_data,
+    batch_size = 32, 
+    shuffle = True,
+    drop_last= True
+)
+
+class regression_model(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.network = nn.Sequential(
+            nn.Linear(1, 16),
+            nn.ReLU(),
+            nn.Linear(16, 16),
+            nn.ReLU(),
+            nn.Linear(16, 1)
+        )
+
+    def forward(self, X):
+        return self.network(X)
+
+model = regression_model()
+device = torch.device(
+    "cuda" if torch.cuda.is_available else "cpu"
+)
+model = model.to(device)
+loss_func = nn.MSELoss()
+optim = torch.optim.Adam(
+    model.parameters(),
+    lr = 0.001 
+)
+
+epochs = 100
+
+for epoch in range(epochs):
+    model.train()
+    total_test_loss = 0
+
+    for inputs, targets in train_loader:
+        inputs = inputs.to(device)
+        targets = targets.to(device)
+        pred = model(inputs)
+        loss = loss_func(pred, targets)
+        optim.zero_grad()
+        loss.backward()
+        optim.step()
+        total_test_loss += loss.item()
+
+    avg_tr_loss = total_test_loss/len(train_loader)
+
+    if (epoch+1)%10 == 0:
+        print(f"After {epoch+1} iterations the loss is {loss.item():.6f} " ) 
+
+model.eval()
+
+total_val_loss = 0
+
+with torch.no_grad():
+    for inputs, targets in test_loader:
+        inputs = inputs.to(device)
+        targets = targets.to(device)
+        pred= model(inputs)
+        loss = loss_func(pred, targets)
+        total_val_loss += loss.item()
+        
+avg_val_loss = total_val_loss/len(test_loader)
+print(f"The validation loss is {avg_val_loss:.6f}")
